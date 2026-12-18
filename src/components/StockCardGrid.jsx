@@ -7,12 +7,7 @@ import {
   Sliders,
   ArrowUpRight,
   Star,
-  Award,
-  HelpCircle,
-  ShieldAlert,
-  Target,
-  Zap,
-  Activity
+  Award
 } from 'lucide-react';
 
 export default function StockCardGrid({ 

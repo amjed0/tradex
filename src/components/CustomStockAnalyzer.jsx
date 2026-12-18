@@ -1,18 +1,15 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { 
   X, 
   Search, 
   Sparkles, 
   TrendingUp, 
   TrendingDown, 
-  Target, 
   ShieldAlert, 
-  Activity, 
   ArrowRight, 
-  Star,
-  Award
+  Star
 } from 'lucide-react';
-import { fetchLiveStockData } from '../services/stockService';
+import { fetchLiveStockData, searchStocksGlobal } from '../services/stockService';
 
 export default function CustomStockAnalyzer({ 
   isOpen, 
@@ -27,10 +24,26 @@ export default function CustomStockAnalyzer({
   const [errorMsg, setErrorMsg] = useState('');
   const [analysisResult, setAnalysisResult] = useState(null);
   const [activeTab, setActiveTab] = useState('intraday'); // 'intraday', 'shortTerm', 'longTerm'
+  const [searchMatches, setSearchMatches] = useState([]);
+
+  useEffect(() => {
+    const q = tickerInput.trim();
+    if (!isOpen || q.length < 2) {
+      setSearchMatches([]);
+      return;
+    }
+    let cancelled = false;
+    const timer = setTimeout(async () => {
+      const results = await searchStocksGlobal(q, isIndianMarket);
+      if (!cancelled) setSearchMatches(results.slice(0, 6));
+    }, 250);
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+    };
+  }, [tickerInput, isIndianMarket, isOpen]);
 
   if (!isOpen) return null;
-
-  const currencySymbol = isIndianMarket ? '₹' : '$';
 
   const quickIdeas = isIndianMarket ? [
     { label: "RELIANCE", sym: "RELIANCE.NS", name: "Reliance Ind." },
@@ -140,6 +153,25 @@ export default function CustomStockAnalyzer({
             )}
           </button>
         </div>
+
+        {/* Live Global Ticker Matches */}
+        {searchMatches.length > 0 && (
+          <div className="popular-tickers-row">
+            <span className="pop-label">Live Exchange Matches:</span>
+            {searchMatches.map((m) => (
+              <button
+                key={m.symbol}
+                className="pop-chip"
+                onClick={() => {
+                  setTickerInput(m.symbol);
+                  handleAnalyze(m.symbol);
+                }}
+              >
+                <strong>{m.ticker}</strong> ({m.exchange}) – {m.name}
+              </button>
+            ))}
+          </div>
+        )}
 
         {/* Quick Ideas Chips */}
         <div className="popular-tickers-row">

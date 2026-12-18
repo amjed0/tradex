@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { 
   TrendingUp, 
   TrendingDown, 
@@ -10,8 +10,10 @@ import {
   Menu,
   X,
   Star,
-  Award
+  Award,
+  ArrowUpRight
 } from 'lucide-react';
+import { searchStocksGlobal } from '../services/stockService';
 
 export default function Navbar({ 
   onOpenCopilot, 
@@ -19,6 +21,7 @@ export default function Navbar({
   watchlistCount = 0, 
   onOpenCustomAnalyzer, 
   onSelectTop5,
+  onSelectGlobalStock,
   searchQuery, 
   setSearchQuery, 
   isIndianMarket, 
@@ -28,6 +31,58 @@ export default function Navbar({
   isRefreshing 
 }) {
   const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
+  const [globalResults, setGlobalResults] = useState([]);
+  const [isSearchingGlobal, setIsSearchingGlobal] = useState(false);
+  const [isSearchDropdownOpen, setIsSearchDropdownOpen] = useState(false);
+  const [loadingSymbol, setLoadingSymbol] = useState(null);
+  const searchBoxRef = useRef(null);
+
+  // Close search dropdown when clicking outside
+  useEffect(() => {
+    const handleClickOutside = (e) => {
+      if (searchBoxRef.current && !searchBoxRef.current.contains(e.target)) {
+        setIsSearchDropdownOpen(false);
+      }
+    };
+    document.addEventListener('mousedown', handleClickOutside);
+    return () => document.removeEventListener('mousedown', handleClickOutside);
+  }, []);
+
+  // Debounced live search across ALL stocks globally (NSE, BSE, NYSE, NASDAQ)
+  useEffect(() => {
+    const q = (searchQuery || '').trim();
+    if (q.length < 2) {
+      setGlobalResults([]);
+      setIsSearchingGlobal(false);
+      return;
+    }
+
+    let cancelled = false;
+    setIsSearchingGlobal(true);
+    const timer = setTimeout(async () => {
+      const results = await searchStocksGlobal(q, isIndianMarket);
+      if (!cancelled) {
+        setGlobalResults(results.slice(0, 8));
+        setIsSearchingGlobal(false);
+      }
+    }, 280);
+
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+    };
+  }, [searchQuery, isIndianMarket]);
+
+  const handlePickGlobalStock = async (item) => {
+    if (!onSelectGlobalStock) return;
+    setLoadingSymbol(item.symbol);
+    try {
+      await onSelectGlobalStock(item);
+      setIsSearchDropdownOpen(false);
+    } finally {
+      setLoadingSymbol(null);
+    }
+  };
 
   return (
     <header className="navbar-container">
@@ -132,18 +187,75 @@ export default function Navbar({
           </div>
         </div>
 
-        {/* Center Search Input */}
-        <div className="nav-search-bar">
+        {/* Center Search Input with Live Global All-Stock Search Dropdown */}
+        <div className="nav-search-bar" ref={searchBoxRef}>
           <Search size={16} className="search-icon" />
           <input 
             type="text" 
-            placeholder={isIndianMarket ? "Search real Indian stock (e.g. RELIANCE, TCS, INFY)..." : "Search real US stock (e.g. NVDA, TSLA, AAPL)..."} 
+            placeholder={isIndianMarket ? "Search ANY stock (e.g. RELIANCE, ZOMATO, TATAMOTORS, NVDA)..." : "Search ANY stock (e.g. NVDA, TSLA, AAPL, RELIANCE.NS)..."} 
             value={searchQuery}
-            onChange={(e) => setSearchQuery(e.target.value)}
+            onFocus={() => setIsSearchDropdownOpen(true)}
+            onChange={(e) => {
+              setSearchQuery(e.target.value);
+              setIsSearchDropdownOpen(true);
+            }}
             className="search-input"
           />
           {searchQuery && (
-            <button className="search-clear-btn" onClick={() => setSearchQuery('')}>×</button>
+            <button
+              className="search-clear-btn"
+              onClick={() => {
+                setSearchQuery('');
+                setGlobalResults([]);
+                setIsSearchDropdownOpen(false);
+              }}
+            >
+              ×
+            </button>
+          )}
+
+          {isSearchDropdownOpen && searchQuery.trim().length >= 2 && (
+            <div className="global-search-dropdown">
+              <div className="gsd-header">
+                <span>ALL-MARKET LIVE STOCK SEARCH</span>
+                {isSearchingGlobal && <span className="gsd-loading">Searching exchanges...</span>}
+              </div>
+
+              {!isSearchingGlobal && globalResults.length === 0 ? (
+                <div className="gsd-empty">
+                  No direct matches found. Press <strong>Analyze</strong> to query "{searchQuery.toUpperCase()}" directly.
+                </div>
+              ) : (
+                <div className="gsd-list">
+                  {globalResults.map((item) => (
+                    <button
+                      key={item.symbol}
+                      className="gsd-item"
+                      onClick={() => handlePickGlobalStock(item)}
+                      disabled={loadingSymbol === item.symbol}
+                    >
+                      <div className="gsd-item-left">
+                        <div className="gsd-sym-row">
+                          <span className="gsd-ticker">{item.ticker}</span>
+                          <span className="gsd-exchange">{item.exchange}</span>
+                        </div>
+                        <div className="gsd-name">{item.name}</div>
+                      </div>
+                      <div className="gsd-item-right">
+                        {loadingSymbol === item.symbol ? (
+                          <RefreshCw size={14} className="spin-anim text-cyan" />
+                        ) : (
+                          <>
+                            <span className="gsd-action-lbl">Live Chart & Data</span>
+                            <ArrowUpRight size={14} />
+                          </>
+                        )}
+                      </div>
+                    </button>
+                  ))}
+                </div>
+              )}
+            </div>
           )}
         </div>
 

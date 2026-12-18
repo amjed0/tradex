@@ -234,6 +234,25 @@ export default function App() {
     watchlist,
   ]);
 
+  // Open any global stock from live search (fetches real Yahoo data & adds to list if new)
+  const handleSelectGlobalStock = useCallback(async (item) => {
+    const liveStock = await fetchLiveStockData(item.symbol, item.name, item.sector);
+    if (liveStock) {
+      setStocksList((prev) => {
+        const exists = prev.some(
+          (s) => s.fullSymbol === liveStock.fullSymbol || s.ticker === liveStock.ticker
+        );
+        if (exists) {
+          return prev.map((s) =>
+            s.fullSymbol === liveStock.fullSymbol || s.ticker === liveStock.ticker ? liveStock : s
+          );
+        }
+        return [liveStock, ...prev];
+      });
+      setSelectedStock(liveStock);
+    }
+  }, []);
+
   return (
     <div className="tradex-app-root">
       {/* Top Navbar with Market Toggle (Indian vs Foreign) & Watchlist Quick Link */}
@@ -243,6 +262,7 @@ export default function App() {
         watchlistCount={watchlist.length}
         onOpenCustomAnalyzer={() => setIsCustomAnalyzerOpen(true)}
         onSelectTop5={() => setSelectedHorizon('top5-intraday')}
+        onSelectGlobalStock={handleSelectGlobalStock}
         searchQuery={searchQuery}
         setSearchQuery={setSearchQuery}
         isIndianMarket={isIndianMarket}
