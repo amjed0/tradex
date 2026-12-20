@@ -2393,6 +2393,42 @@
   color: #ffffff;
 }
 
+.camera-orient-pill {
+  display: inline-flex;
+  align-items: center;
+  background: rgba(15, 23, 42, 0.9);
+  border: 1px solid rgba(56, 189, 248, 0.3);
+  border-radius: 10px;
+  padding: 3px;
+  gap: 3px;
+}
+
+.cam-orient-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 6px 12px;
+  border: none;
+  border-radius: 7px;
+  background: transparent;
+  color: #94a3b8;
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+  transition: all 0.18s ease;
+}
+
+.cam-orient-btn:hover {
+  color: #ffffff;
+  background: rgba(255, 255, 255, 0.06);
+}
+
+.cam-orient-btn.active {
+  background: linear-gradient(135deg, rgba(6, 182, 212, 0.28), rgba(59, 130, 246, 0.28));
+  color: #38bdf8;
+  box-shadow: 0 0 10px rgba(56, 189, 248, 0.25);
+}
+
 .scanner-camera-box {
   background: #04070e;
   border: 1px solid rgba(16, 185, 129, 0.35);
@@ -2404,12 +2440,52 @@
   align-items: center;
 }
 
+.scanner-video-frame {
+  position: relative;
+  width: 100%;
+  border-radius: 10px;
+  overflow: hidden;
+  background: #000000;
+  border: 2px solid rgba(56, 189, 248, 0.45);
+}
+
+.scanner-video-frame.horizontal {
+  max-width: 720px;
+  aspect-ratio: 16 / 9;
+}
+
+.scanner-video-frame.vertical {
+  max-width: 310px;
+  aspect-ratio: 9 / 16;
+}
+
 .scanner-video-feed {
   width: 100%;
-  max-height: 380px;
-  border-radius: 10px;
-  background: #000000;
-  object-fit: contain;
+  height: 100%;
+  display: block;
+  object-fit: cover;
+}
+
+.video-chart-guide {
+  position: absolute;
+  inset: 6%;
+  border: 1.5px dashed rgba(52, 211, 153, 0.7);
+  border-radius: 8px;
+  pointer-events: none;
+  display: flex;
+  align-items: flex-start;
+  justify-content: center;
+  padding-top: 6px;
+}
+
+.video-chart-guide span {
+  background: rgba(4, 7, 14, 0.75);
+  color: #34d399;
+  font-size: 10.5px;
+  font-weight: 700;
+  padding: 3px 8px;
+  border-radius: 5px;
+  letter-spacing: 0.4px;
 }
 
 .camera-controls-row {
@@ -2488,21 +2564,73 @@
   gap: 14px;
 }
 
+.scanner-tools-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.scanner-rotate-group {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.rotate-label {
+  font-size: 11px;
+  font-family: var(--font-mono);
+  color: #94a3b8;
+  margin-right: 2px;
+}
+
+.btn-rotate-photo {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px 9px;
+  background: rgba(15, 23, 42, 0.85);
+  border: 1px solid rgba(148, 163, 184, 0.25);
+  border-radius: 6px;
+  color: #cbd5e1;
+  font-size: 11px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: all 0.15s ease;
+}
+
+.btn-rotate-photo:hover {
+  border-color: #38bdf8;
+  color: #38bdf8;
+}
+
 .scanner-stage-container {
-  position: relative;
   width: 100%;
   background: #04070e;
   border: 1px solid rgba(56, 189, 248, 0.25);
   border-radius: 12px;
+  padding: 6px;
+  display: flex;
+  justify-content: center;
   overflow: hidden;
+}
+
+.scanner-stage-inner {
+  position: relative;
+  width: 100%;
+}
+
+.scanner-stage-inner.vertical-photo {
+  max-width: 440px;
 }
 
 .scanner-base-image {
   display: block;
   width: 100%;
   height: auto;
-  max-height: 520px;
-  object-fit: contain;
+  border-radius: 8px;
 }
 
 .scanner-overlay-svg {
@@ -2762,6 +2890,19 @@
   .btn-scanner-download {
     width: 100%;
     margin-left: 0;
+  }
+
+  .camera-orient-pill {
+    width: 100%;
+  }
+
+  .cam-orient-btn {
+    flex: 1;
+    justify-content: center;
+  }
+
+  .scanner-video-frame.vertical {
+    max-width: 240px;
   }
 
   .calib-field input {

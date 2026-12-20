@@ -1,5 +1,6 @@
 // Client-Side Chart Screenshot Vision & Smart Money Concepts (SMC) Analyzer
 // Extracts candle/price structure directly from uploaded/captured chart images
+// (supports horizontal landscape & vertical portrait camera photos or screenshots)
 // and detects Trend, BOS, CHoCH, FVG, Order Blocks, Liquidity/BAG sweeps,
 // Fibonacci Retracement levels, and Entry / Stop Loss / Target zones.
 
@@ -32,32 +33,35 @@ function rgbToHsl(r, g, b) {
   return { h: h * 360, s, l };
 }
 
-function classifyCandlePixel(r, g, b, isDarkBg) {
+function classifyColorPixel(r, g, b) {
   const { h, s, l } = rgbToHsl(r, g, b);
 
-  // Typical TradingView / Zerodha / Groww / Robinhood bullish & bearish candle hues
-  const isBullishHue = h >= 85 && h <= 195 && s >= 0.22 && l >= 0.18 && l <= 0.85;
-  const isBearishHue = (h <= 25 || h >= 325) && s >= 0.25 && l >= 0.18 && l <= 0.85;
+  // Camera photos of screens can slightly shift saturation/hue under room lighting,
+  // so use balanced thresholds while still rejecting grey/white/black backgrounds.
+  const isBullishHue = h >= 80 && h <= 198 && s >= 0.18 && l >= 0.15 && l <= 0.88;
+  const isBearishHue = (h <= 28 || h >= 322) && s >= 0.20 && l >= 0.15 && l <= 0.88;
 
-  if (isBullishHue && g > r + 12) return 'bull';
-  if (isBearishHue && r > g + 12) return 'bear';
-
-  // Monochrome / line chart fallback (bright pixels on dark bg, or dark pixels on light bg)
-  if (isDarkBg && l >= 0.42 && s < 0.25 && Math.abs(r - g) < 18) return 'neutral';
-  if (!isDarkBg && l <= 0.32 && s < 0.25) return 'neutral';
-
+  if (isBullishHue && g > r + 10) return 'bull';
+  if (isBearishHue && r > g + 10) return 'bear';
   return null;
 }
 
-// Detect average background luminance to distinguish dark-mode vs light-mode screenshots
+function classifyMonochromePixel(r, g, b, isDarkBg) {
+  const { s, l } = rgbToHsl(r, g, b);
+  if (isDarkBg && l >= 0.48 && s < 0.22 && Math.abs(r - g) < 18) return 'neutral';
+  if (!isDarkBg && l <= 0.28 && s < 0.22) return 'neutral';
+  return null;
+}
+
+// Detect average background luminance to distinguish dark-mode vs light-mode screenshots/photos
 function detectDarkTheme(data, width, height) {
   let lumSum = 0;
   let count = 0;
   const stepX = Math.max(4, Math.floor(width / 24));
   const stepY = Math.max(4, Math.floor(height / 24));
 
-  for (let y = Math.floor(height * 0.12); y < height * 0.85; y += stepY) {
-    for (let x = Math.floor(width * 0.08); x < width * 0.85; x += stepX) {
+  for (let y = Math.floor(height * 0.15); y < height * 0.82; y += stepY) {
+    for (let x = Math.floor(width * 0.12); x < width * 0.82; x += stepX) {
       const idx = (y * width + x) * 4;
       const lum = 0.299 * data[idx] + 0.587 * data[idx + 1] + 0.114 * data[idx + 2];
       lumSum += lum;
@@ -68,7 +72,134 @@ function detectDarkTheme(data, width, height) {
   return avgLum < 128;
 }
 
-// Extract pseudo-OHLC candles across horizontal bins of the chart plot area
+// Auto-detect the true chart plot bounding box from colored candlestick density
+function detectPlotBounds(data, width, height) {
+  const defaultBounds = {
+    plotLeft: Math.floor(width * 0.04),
+    plotRight: Math.floor(width * 0.88),
+    plotTop: Math.floor(height * 0.08),
+    plotBottom: Math.floor(height * 0.84),
+    hasColoredCandles: false,
+  };
+
+  const scanLeft = Math.floor(width * 0.02);
+  const scanRight = Math.floor(width * 0.94);
+  const scanTop = Math.floor(height * 0.04);
+  const scanBottom = Math.floor(height * 0.90);
+
+  const stepX = Math.max(2, Math.floor(width / 220));
+  const stepY = Math.max(2, Math.floor(height / 160));
+
+  const xs = [];
+  const ys = [];
+  const yHistBuckets = new Array(20).fill(0);
+
+  for (let y = scanTop; y < scanBottom; y += stepY) {
+    for (let x = scanLeft; x < scanRight; x += stepX) {
+      const idx = (y * width + x) * 4;
+      const kind = classifyColorPixel(data[idx], data[idx + 1], data[idx + 2]);
+      if (kind) {
+        xs.push(x);
+        ys.push(y);
+        const bIdx = Math.min(19, Math.max(0, Math.floor(((y - scanTop) / Math.max(1, scanBottom - scanTop)) * 20)));
+        yHistBuckets[bIdx]++;
+      }
+    }
+  }
+
+  if (xs.length < 25) {
+    return defaultBounds;
+  }
+
+  xs.sort((a, b) => a - b);
+  ys.sort((a, b) => a - b);
+
+  // Trim only extreme 0.5% isolated specks so real highest/lowest wicks are preserved
+  const xLow = xs[Math.floor(xs.length * 0.005)];
+  const xHigh = xs[Math.floor(xs.length * 0.995)];
+  const yLow = ys[Math.floor(ys.length * 0.005)];
+  let yHigh = ys[Math.floor(ys.length * 0.995)];
+
+  // Detect separate bottom oscillator / volume histogram band (empty valley in lower 35%)
+  const bucketHeight = (scanBottom - scanTop) / 20;
+  let maxBucket = 0;
+  for (let b = 1; b < 14; b++) {
+    if (yHistBuckets[b] > maxBucket) maxBucket = yHistBuckets[b];
+  }
+  if (maxBucket > 4) {
+    for (let b = 11; b <= 17; b++) {
+      // Clear gap separating main candle plot from volume/RSI sub-pane
+      if (yHistBuckets[b] <= Math.max(1, maxBucket * 0.05) && yHistBuckets[b + 1] > yHistBuckets[b] * 2) {
+        const splitY = Math.floor(scanTop + b * bucketHeight);
+        if (splitY > yLow + height * 0.22 && splitY < yHigh) {
+          yHigh = splitY;
+          break;
+        }
+      }
+    }
+  }
+
+  const padX = Math.max(8, Math.floor((xHigh - xLow) * 0.03));
+  const padY = Math.max(8, Math.floor((yHigh - yLow) * 0.06));
+
+  const plotLeft = Math.max(scanLeft, xLow - padX);
+  const plotRight = Math.min(scanRight, xHigh + padX);
+  const plotTop = Math.max(scanTop, yLow - padY);
+  const plotBottom = Math.min(scanBottom, yHigh + padY);
+
+  if (plotRight - plotLeft < width * 0.2 || plotBottom - plotTop < height * 0.16) {
+    return defaultBounds;
+  }
+
+  return {
+    plotLeft,
+    plotRight,
+    plotTop,
+    plotBottom,
+    hasColoredCandles: true,
+  };
+}
+
+// Group sorted Y values in a bin into vertical contiguous clusters to isolate the true candle
+// from thin horizontal gridlines, MA lines, or top/bottom UI labels.
+function extractDominantVerticalCluster(entries, plotBottom) {
+  if (!entries.length) return null;
+  entries.sort((a, b) => a.y - b.y);
+
+  const clusters = [];
+  let current = [entries[0]];
+  for (let i = 1; i < entries.length; i++) {
+    if (entries[i].y - entries[i - 1].y <= 10) {
+      current.push(entries[i]);
+    } else {
+      clusters.push(current);
+      current = [entries[i]];
+    }
+  }
+  clusters.push(current);
+
+  // Score each cluster: prefer larger pixel density & tall vertical candle shapes;
+  // penalize thin 1-3px horizontal lines and tiny clusters pinned right on the very bottom edge.
+  let bestCluster = clusters[0];
+  let bestScore = -Infinity;
+
+  for (const cl of clusters) {
+    const minY = cl[0].y;
+    const maxY = cl[cl.length - 1].y;
+    const span = maxY - minY;
+    const count = cl.length;
+    const nearBottomPenalty = maxY >= plotBottom - 4 && span < 22 ? 0.45 : 1;
+    const score = (count * 1.4 + span * 0.9) * nearBottomPenalty;
+    if (score > bestScore) {
+      bestScore = score;
+      bestCluster = cl;
+    }
+  }
+
+  return bestCluster;
+}
+
+// Extract pseudo-OHLC candles across horizontal bins of the detected chart plot area
 function extractChartSeriesFromImage(canvas) {
   const ctx = canvas.getContext('2d', { willReadFrequently: true });
   const width = canvas.width;
@@ -77,102 +208,109 @@ function extractChartSeriesFromImage(canvas) {
   const data = imgData.data;
 
   const isDarkBg = detectDarkTheme(data, width, height);
+  const { plotLeft, plotRight, plotTop, plotBottom, hasColoredCandles } = detectPlotBounds(data, width, height);
+  const plotW = Math.max(24, plotRight - plotLeft);
+  const plotH = Math.max(24, plotBottom - plotTop);
 
-  // Define plot region (skip outer toolbars / right price scale / bottom time scale)
-  const plotLeft = Math.floor(width * 0.04);
-  const plotRight = Math.floor(width * 0.88);
-  const plotTop = Math.floor(height * 0.08);
-  const plotBottom = Math.floor(height * 0.86);
-  const plotW = Math.max(20, plotRight - plotLeft);
-  const plotH = Math.max(20, plotBottom - plotTop);
-
-  const numBins = 64;
+  const numBins = 76;
   const binWidth = plotW / numBins;
   const rawBins = [];
 
   for (let b = 0; b < numBins; b++) {
     const xStart = Math.floor(plotLeft + b * binWidth);
-    const xEnd = Math.min(plotRight, Math.floor(plotLeft + (b + 1) * binWidth));
+    const xEnd = Math.min(plotRight, Math.max(xStart + 1, Math.floor(plotLeft + (b + 1) * binWidth)));
 
-    let bullCount = 0;
-    let bearCount = 0;
-    let neutralCount = 0;
-    const ys = [];
-    const denseYs = [];
+    const colorEntries = [];
+    const monoEntries = [];
 
     for (let x = xStart; x < xEnd; x++) {
       for (let y = plotTop; y < plotBottom; y += 2) {
         const idx = (y * width + x) * 4;
-        const kind = classifyCandlePixel(data[idx], data[idx + 1], data[idx + 2], isDarkBg);
-        if (kind) {
-          ys.push(y);
-          if (kind === 'bull') bullCount++;
-          else if (kind === 'bear') bearCount++;
-          else neutralCount++;
+        const r = data[idx];
+        const g = data[idx + 1];
+        const bl = data[idx + 2];
+
+        const colorKind = classifyColorPixel(r, g, bl);
+        if (colorKind) {
+          colorEntries.push({ y, kind: colorKind });
+        } else if (!hasColoredCandles) {
+          const monoKind = classifyMonochromePixel(r, g, bl, isDarkBg);
+          if (monoKind) monoEntries.push({ y, kind: monoKind });
         }
       }
     }
 
-    // Track horizontal density to distinguish candle body from thin wicks
-    if (ys.length >= 2) {
-      const yMin = Math.min(...ys);
-      const yMax = Math.max(...ys);
+    const activeEntries = colorEntries.length >= 2 ? colorEntries : !hasColoredCandles ? monoEntries : [];
+    if (activeEntries.length < 2) continue;
 
-      // Estimate body bounds via pixels that appear in multiple columns or clusters
-      const rowHist = new Map();
-      for (const y of ys) {
-        const bucket = Math.floor(y / 3) * 3;
-        rowHist.set(bucket, (rowHist.get(bucket) || 0) + 1);
-      }
-      const maxHit = Math.max(...rowHist.values());
-      for (const [bucket, cnt] of rowHist.entries()) {
-        if (cnt >= Math.max(1, maxHit * 0.45)) denseYs.push(bucket);
-      }
+    const cluster = extractDominantVerticalCluster(activeEntries, plotBottom);
+    if (!cluster || cluster.length < 2) continue;
 
-      const bodyTop = denseYs.length ? Math.min(...denseYs) : yMin;
-      const bodyBottom = denseYs.length ? Math.max(...denseYs) : yMax;
-
-      // Convert image Y (top=0) to normalized price (0 = plotBottom, 100 = plotTop)
-      const toNorm = (yVal) => Number((((plotBottom - yVal) / plotH) * 100).toFixed(2));
-      const high = toNorm(yMin);
-      const low = toNorm(yMax);
-      const bodyHigh = toNorm(bodyTop);
-      const bodyLow = toNorm(bodyBottom);
-
-      const isBullish = bullCount >= bearCount;
-      const open = isBullish ? bodyLow : bodyHigh;
-      const close = isBullish ? bodyHigh : bodyLow;
-
-      rawBins.push({
-        index: b,
-        xNorm: Number((((b + 0.5) / numBins) * (plotRight - plotLeft) + plotLeft) / width * 100),
-        xPx: Math.round(plotLeft + (b + 0.5) * binWidth),
-        high,
-        low,
-        open,
-        close,
-        isBullish,
-        strength: bullCount + bearCount + neutralCount,
-        hasColor: bullCount + bearCount > 0,
-      });
+    let bullCount = 0;
+    let bearCount = 0;
+    const ys = [];
+    for (const item of cluster) {
+      ys.push(item.y);
+      if (item.kind === 'bull') bullCount++;
+      else if (item.kind === 'bear') bearCount++;
     }
+
+    const yMin = ys[0];
+    const yMax = ys[ys.length - 1];
+
+    // Estimate candle body bounds via vertical row density (body is wider than wicks)
+    const rowHist = new Map();
+    for (const y of ys) {
+      const bucket = Math.floor(y / 3) * 3;
+      rowHist.set(bucket, (rowHist.get(bucket) || 0) + 1);
+    }
+    const maxHit = Math.max(...rowHist.values());
+    const denseYs = [];
+    for (const [bucket, cnt] of rowHist.entries()) {
+      if (cnt >= Math.max(1, maxHit * 0.45)) denseYs.push(bucket);
+    }
+
+    const bodyTop = denseYs.length ? Math.min(...denseYs) : yMin;
+    const bodyBottom = denseYs.length ? Math.max(...denseYs) : yMax;
+
+    const toNorm = (yVal) => Number((((plotBottom - yVal) / plotH) * 100).toFixed(2));
+    const high = toNorm(yMin);
+    const low = toNorm(yMax);
+    const bodyHigh = toNorm(bodyTop);
+    const bodyLow = toNorm(bodyBottom);
+
+    const isBullish = bullCount >= bearCount;
+    const open = isBullish ? bodyLow : bodyHigh;
+    const close = isBullish ? bodyHigh : bodyLow;
+
+    rawBins.push({
+      index: b,
+      xNorm: Number((((b + 0.5) / numBins) * plotW + plotLeft) / width * 100),
+      xPx: Math.round(plotLeft + (b + 0.5) * binWidth),
+      high,
+      low,
+      open,
+      close,
+      isBullish,
+      strength: cluster.length,
+      hasColor: bullCount + bearCount > 0,
+    });
   }
 
-  // Filter out empty bins or ultra-thin UI noise; if very few colored candles found, synthesize smooth contour
   let candles = rawBins.filter((c) => c.strength >= 2);
 
-  // Remove isolated single-pixel outliers far from neighbors
+  // Remove isolated single-bin jump outliers caused by tooltips/watermarks
   if (candles.length >= 6) {
     candles = candles.filter((c, idx) => {
       const prev = candles[idx - 1];
       const next = candles[idx + 1];
       if (!prev || !next) return true;
       const neighborMid = (prev.close + next.close) / 2;
-      return Math.abs(c.close - neighborMid) < 42 || c.hasColor;
+      const jump = Math.abs(c.close - neighborMid);
+      return jump < 38 || Math.abs(prev.close - next.close) > 20;
     });
   }
 
-  // Ensure monotonic open/close continuity if line-only chart was detected
   candles = candles.map((c, idx) => {
     let isBullish = c.isBullish;
     let open = c.open;
@@ -189,9 +327,6 @@ function extractChartSeriesFromImage(canvas) {
       isBullish,
       open: Number(open.toFixed(2)),
       close: Number(close.toFixed(2)),
-      yHighPct: Number((((plotBottom - (c.high / 100) * plotH) / height) * 100).toFixed(2)),
-      yLowPct: Number((((plotBottom - (c.low / 100) * plotH) / height) * 100).toFixed(2)),
-      yClosePct: Number((((plotBottom - (close / 100) * plotH) / height) * 100).toFixed(2)),
     };
   });
 
@@ -199,10 +334,10 @@ function extractChartSeriesFromImage(canvas) {
     candles,
     isDarkBg,
     plotBounds: {
-      leftPct: (plotLeft / width) * 100,
-      rightPct: (plotRight / width) * 100,
-      topPct: (plotTop / height) * 100,
-      bottomPct: (plotBottom / height) * 100,
+      leftPct: Number(((plotLeft / width) * 100).toFixed(2)),
+      rightPct: Number(((plotRight / width) * 100).toFixed(2)),
+      topPct: Number(((plotTop / height) * 100).toFixed(2)),
+      bottomPct: Number(((plotBottom / height) * 100).toFixed(2)),
     },
   };
 }
@@ -291,7 +426,6 @@ function computeLinearTrend(candles, plotBounds) {
 export function analyzeChartCanvas(canvas) {
   const { candles, isDarkBg, plotBounds } = extractChartSeriesFromImage(canvas);
 
-  // Fallback synthetic contour if image had very little contrast (still honors user image dimensions)
   const workingCandles =
     candles.length >= 10
       ? candles
@@ -314,14 +448,14 @@ export function analyzeChartCanvas(canvas) {
           };
         });
 
-  const detectionConfidence = candles.length >= 22 ? 'High' : candles.length >= 12 ? 'Moderate' : 'Low-Contrast Fallback';
+  const detectionConfidence =
+    candles.length >= 24 ? 'High' : candles.length >= 12 ? 'Moderate' : 'Low-Contrast Fallback';
   const trend = computeLinearTrend(workingCandles, plotBounds);
   const { swingHighs, swingLows } = findSwingPoints(workingCandles, 2);
 
   const lastCandle = workingCandles[workingCandles.length - 1];
   const currentNorm = lastCandle.close;
 
-  // Determine Major Swing High & Swing Low for Fibonacci & Structure
   const highestCandle = workingCandles.reduce((best, c) => (c.high > best.high ? c : best), workingCandles[0]);
   const lowestCandle = workingCandles.reduce((best, c) => (c.low < best.low ? c : best), workingCandles[0]);
 
@@ -364,7 +498,6 @@ export function analyzeChartCanvas(canvas) {
     }
   }
 
-  // Ensure at least one clean structural marker from latest swing if no mid-range close break occurred
   if (structureEvents.length === 0 && swingHighs.length > 0) {
     const latestSH = swingHighs[swingHighs.length - 1];
     structureEvents.push({
@@ -413,7 +546,6 @@ export function analyzeChartCanvas(canvas) {
       });
     }
   }
-  // Keep top 2 most significant recent FVGs
   const topFvgs = fvgs.slice(-2);
 
   // 3. Order Blocks (OB - Last opposite candle before impulsive displacement)
@@ -452,7 +584,6 @@ export function analyzeChartCanvas(canvas) {
     }
   }
 
-  // Always provide a clean structural Demand/Supply OB anchored near major swing if none passed threshold
   if (orderBlocks.length === 0) {
     if (isBullishBias) {
       orderBlocks.push({
@@ -528,8 +659,6 @@ export function analyzeChartCanvas(canvas) {
   const fibRange = Math.max(8, highestCandle.high - lowestCandle.low);
   const fibRatios = [0, 0.236, 0.382, 0.5, 0.618, 0.786, 1];
   const fibLevels = fibRatios.map((r) => {
-    // In bullish impulse (Low -> High), 0.618 retracement is High - 0.618 * range
-    // In bearish impulse (High -> Low), 0.618 retracement is Low + 0.618 * range
     const levelNorm = isBullishBias
       ? highestCandle.high - r * fibRange
       : lowestCandle.low + r * fibRange;
@@ -556,32 +685,44 @@ export function analyzeChartCanvas(canvas) {
   let setupTitle;
 
   if (isBullishBias) {
-    entryNorm = bullOB
-      ? Math.min(currentNorm, (bullOB.topNorm + (fib618 || currentNorm)) / 2)
-      : Math.min(currentNorm, fib382 || currentNorm * 0.97);
-    entryNorm = Number(Math.max(lowestCandle.low + 3, Math.min(currentNorm, entryNorm)).toFixed(2));
-    stopLossNorm = Number(
-      Math.max(2, (bullOB ? bullOB.bottomNorm : lowestCandle.low) - fibRange * 0.08).toFixed(2)
+    const rawCandidate = bullOB
+      ? (bullOB.topNorm + (fib618 || currentNorm)) / 2
+      : fib382 || currentNorm * 0.96;
+    entryNorm = Number(
+      Math.max(lowestCandle.low + 4, Math.min(highestCandle.high - 6, Math.min(currentNorm, rawCandidate))).toFixed(2)
     );
+    const slAnchor = bullOB && bullOB.bottomNorm < entryNorm ? bullOB.bottomNorm : lowestCandle.low;
+    stopLossNorm = Number(Math.max(1.5, Math.min(entryNorm - 4, slAnchor - fibRange * 0.06)).toFixed(2));
     const risk = Math.max(4, entryNorm - stopLossNorm);
     t1Norm = Number(Math.min(97, entryNorm + risk * 1.5).toFixed(2));
     t2Norm = Number(Math.min(98.5, entryNorm + risk * 2.5).toFixed(2));
-    t3Norm = Number(Math.min(99.5, Math.max(highestCandle.high + risk * 0.5, entryNorm + risk * 3.5)).toFixed(2));
+    t3Norm = Number(Math.min(99.5, Math.max(highestCandle.high + risk * 0.4, entryNorm + risk * 3.5)).toFixed(2));
     setupTitle = 'LONG (Buy Setup • Demand OB + Fib Retracement)';
   } else {
-    entryNorm = bearOB
-      ? Math.max(currentNorm, (bearOB.bottomNorm + (fib618 || currentNorm)) / 2)
-      : Math.max(currentNorm, fib382 || currentNorm * 1.03);
-    entryNorm = Number(Math.min(highestCandle.high - 3, Math.max(currentNorm, entryNorm)).toFixed(2));
-    stopLossNorm = Number(
-      Math.min(98, (bearOB ? bearOB.topNorm : highestCandle.high) + fibRange * 0.08).toFixed(2)
+    const rawCandidate = bearOB
+      ? (bearOB.bottomNorm + (fib618 || currentNorm)) / 2
+      : fib382 || currentNorm * 1.04;
+    entryNorm = Number(
+      Math.min(highestCandle.high - 4, Math.max(lowestCandle.low + 6, Math.max(currentNorm, rawCandidate))).toFixed(2)
     );
+    const slAnchor = bearOB && bearOB.topNorm > entryNorm ? bearOB.topNorm : highestCandle.high;
+    stopLossNorm = Number(Math.min(98.5, Math.max(entryNorm + 4, slAnchor + fibRange * 0.06)).toFixed(2));
     const risk = Math.max(4, stopLossNorm - entryNorm);
     t1Norm = Number(Math.max(3, entryNorm - risk * 1.5).toFixed(2));
     t2Norm = Number(Math.max(1.5, entryNorm - risk * 2.5).toFixed(2));
-    t3Norm = Number(Math.max(0.5, Math.min(lowestCandle.low - risk * 0.5, entryNorm - risk * 3.5)).toFixed(2));
+    t3Norm = Number(Math.max(0.5, Math.min(lowestCandle.low - risk * 0.4, entryNorm - risk * 3.5)).toFixed(2));
     setupTitle = 'SHORT (Sell Setup • Supply OB + Fib Retracement)';
   }
+
+  // Also include SVG coordinates for detected candles so user can visually verify lock accuracy
+  const visualCandles = workingCandles.map((c) => ({
+    xPct: c.xNorm,
+    yHighPct: normToSvgY(c.high, plotBounds),
+    yLowPct: normToSvgY(c.low, plotBounds),
+    yOpenPct: normToSvgY(c.open, plotBounds),
+    yClosePct: normToSvgY(c.close, plotBounds),
+    isBullish: c.isBullish,
+  }));
 
   const tradePlan = {
     bias: isBullishBias ? 'LONG' : 'SHORT',
@@ -604,6 +745,7 @@ export function analyzeChartCanvas(canvas) {
     detectionConfidence,
     candleCount: workingCandles.length,
     candles: workingCandles,
+    visualCandles,
     plotBounds,
     trend,
     structureEvents,
