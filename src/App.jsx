@@ -5,6 +5,7 @@ import StockCardGrid from './components/StockCardGrid';
 import StockDetailModal from './components/StockDetailModal';
 import AiCopilotDrawer from './components/AiCopilotDrawer';
 import CustomStockAnalyzer from './components/CustomStockAnalyzer';
+import ChartScannerModal from './components/ChartScannerModal';
 import './App.css';
 
 import { INDIAN_STOCKS_UNIVERSE } from './data/indianStocksList';
@@ -26,6 +27,7 @@ export default function App() {
   const [selectedStock, setSelectedStock] = useState(null);
   const [isCopilotOpen, setIsCopilotOpen] = useState(false);
   const [isCustomAnalyzerOpen, setIsCustomAnalyzerOpen] = useState(false);
+  const [isChartScannerOpen, setIsChartScannerOpen] = useState(false);
 
   // User's Personal Watchlist (stored in localStorage)
   const [watchlist, setWatchlist] = useState(() => {
@@ -261,6 +263,7 @@ export default function App() {
         onOpenWatchlist={() => setSelectedHorizon('watchlist')}
         watchlistCount={watchlist.length}
         onOpenCustomAnalyzer={() => setIsCustomAnalyzerOpen(true)}
+        onOpenChartScanner={() => setIsChartScannerOpen(true)}
         onSelectTop5={() => setSelectedHorizon('top5-intraday')}
         onSelectGlobalStock={handleSelectGlobalStock}
         searchQuery={searchQuery}
@@ -369,6 +372,13 @@ export default function App() {
         isIndianMarket={isIndianMarket}
         watchlist={watchlist}
         onToggleWatchlist={toggleWatchlist}
+      />
+
+      {/* AI Chart Screenshot & Camera Scanner (SMC Trend, FVG, BOS, CHoCH, Fib, Order Block, SL & Targets) */}
+      <ChartScannerModal
+        isOpen={isChartScannerOpen}
+        onClose={() => setIsChartScannerOpen(false)}
+        isIndianMarket={isIndianMarket}
       />
     </div>
   );

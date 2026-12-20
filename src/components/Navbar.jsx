@@ -11,7 +11,8 @@ import {
   X,
   Star,
   Award,
-  ArrowUpRight
+  ArrowUpRight,
+  Camera
 } from 'lucide-react';
 import { searchStocksGlobal } from '../services/stockService';
 
@@ -20,6 +21,7 @@ export default function Navbar({
   onOpenWatchlist, 
   watchlistCount = 0, 
   onOpenCustomAnalyzer, 
+  onOpenChartScanner,
   onSelectTop5,
   onSelectGlobalStock,
   searchQuery, 
@@ -291,6 +293,21 @@ export default function Navbar({
             <span className="watchlist-count-badge">{watchlistCount}</span>
           </button>
 
+          {/* Chart Screenshot & Camera Scanner Button */}
+          <button
+            id="btn-chart-scanner"
+            className="btn-chart-scanner-nav"
+            onClick={() => {
+              if (onOpenChartScanner) onOpenChartScanner();
+              setIsMobileMenuOpen(false);
+            }}
+            title="Upload Chart Screenshot or Open Camera for SMC Trend, FVG, BOS, CHoCH, Fib, Order Block, SL & Target Scan"
+          >
+            <Camera size={15} />
+            <span className="btn-text-full">Chart Scanner</span>
+            <span className="btn-text-short">Scan</span>
+          </button>
+
           {/* Analyze Any Stock Button */}
           <button 
             id="btn-analyze-ticker"
@@ -360,6 +377,14 @@ export default function Navbar({
                 <div>
                   <div className="md-label">My Personal Watchlist</div>
                   <div className="md-val text-bright">{watchlistCount} Tracked Stocks</div>
+                </div>
+              </div>
+
+              <div className="mobile-drawer-card" onClick={() => { if (onOpenChartScanner) onOpenChartScanner(); setIsMobileMenuOpen(false); }}>
+                <Camera size={18} className="text-emerald" />
+                <div>
+                  <div className="md-label">Chart Photo & Camera Scanner</div>
+                  <div className="md-val text-emerald">Scan FVG, BOS, CHoCH, OB, Fib & SL/Target</div>
                 </div>
               </div>
 
